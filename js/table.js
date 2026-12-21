@@ -201,3 +201,141 @@ const numIn = (label, get, set, step) => {
 };
 const rowHeightGet = () => { const c = curCell(); return c ? (c.parentElement.offsetHeight / 96).toFixed(2) : ''; };
 const colWidthGet = () => { const c = curCell(); return c ? (c.offsetWidth / 96).toFixed(2) : ''; };
+
+/* ---------- rows and columns, as in Word (merged cells are kept intact) ---------- */
+function tableGrid(t) {
+  const rows = realRows(t), g = rows.map(() => []), start = new Map();
+  rows.forEach((r, ri) => {
+    let c = 0;
+    for (const cell of r.cells) {
+      while (g[ri][c]) c++;
+      const cs = cell.colSpan || 1, rs = cell.rowSpan || 1;
+      start.set(cell, { r: ri, c });
+      for (let y = 0; y < rs && ri + y < rows.length; y++) for (let x = 0; x < cs; x++) g[ri + y][c + x] = cell;
+      c += cs;
+    }
+  });
+  return { rows, g, start, cols: Math.max(0, ...g.map(r => r.length)) };
+}
+function blankCellLike(ref, table) {
+  const td = document.createElement('td');
+  td.innerHTML = '<p><br></p>';
+  if (ref) {
+    const keep = ['vertical-align', 'border-top', 'border-bottom', 'border-left', 'border-right', 'border'];
+    if (!table.getAttribute('data-ts')) keep.push('background-color');
+    keep.forEach(p => { const v = ref.style.getPropertyValue(p); if (v) td.style.setProperty(p, v); });
+    const rp = ref.querySelector('p'); if (rp && rp.style.textAlign) td.firstChild.style.textAlign = rp.style.textAlign;
+  }
+  return td;
+}
+function tableSelBounds(table, cell) {
+  const G = tableGrid(table);
+  let cells = cellsInSelection(table).filter(c => G.start.has(c));
+  if (!cells.length && cell) cells = [cell];
+  let r0 = 1e9, r1 = -1, c0 = 1e9, c1 = -1;
+  cells.forEach(x => { const st = G.start.get(x); if (!st) return; r0 = Math.min(r0, st.r); r1 = Math.max(r1, st.r + (x.rowSpan || 1) - 1); c0 = Math.min(c0, st.c); c1 = Math.max(c1, st.c + (x.colSpan || 1) - 1); });
+  return { G, r0, r1, c0, c1 };
+}
+/* insert one row next to grid row `ri` */
+function insertRowAt(table, ri, below) {
+  const G = tableGrid(table), ref = G.rows[ri];
+  if (!ref) return null;
+  const nr = document.createElement('tr');
+  if (ref.style.height) nr.style.height = ref.style.height;
+  const done = new Set();
+  for (let c = 0; c < G.cols; c++) {
+    const X = G.g[ri][c];
+    if (!X) { nr.append(blankCellLike(null, table)); continue; }
+    if (done.has(X)) continue;
+    done.add(X);
+    const st = G.start.get(X), last = st.r + (X.rowSpan || 1) - 1;
+    if (below ? last > ri : st.r < ri) { X.rowSpan = (X.rowSpan || 1) + 1; continue; } // a merged cell runs through the new row
+    const td = blankCellLike(X, table);
+    if ((X.colSpan || 1) > 1) td.colSpan = X.colSpan;
+    nr.append(td);
+  }
+  if (below) ref.after(nr);
+  else ref.before(nr);
+  return nr;
+}
+/* insert one column so that it becomes grid column `k` */
+function insertColAt(table, k) {
+  const G = tableGrid(table), done = new Set();
+  let first = null;
+  G.rows.forEach((row, ri) => {
+    const L = k > 0 ? G.g[ri][k - 1] : null, R = G.g[ri][k];
+    if (L && L === R) { if (!done.has(L)) { done.add(L); L.colSpan = (L.colSpan || 1) + 1; } return; }
+    const own = [...row.cells].find(c => G.start.get(c).c >= k);
+    const td = blankCellLike(own || L || R, table);
+    own ? row.insertBefore(td, own) : row.append(td);
+    if (!first) first = td;
+  });
+  table.querySelectorAll(':scope > colgroup').forEach(c => c.remove());
+  return first;
+}
+function deleteGridRow(table, ri) {
+  const G = tableGrid(table), row = G.rows[ri];
+  if (!row) return;
+  const done = new Set();
+  for (let c = 0; c < G.cols; c++) {
+    const X = G.g[ri][c];
+    if (!X || done.has(X)) continue;
+    done.add(X);
+    const st = G.start.get(X);
+    if (st.r < ri) X.rowSpan = Math.max(1, (X.rowSpan || 1) - 1);
+    else if ((X.rowSpan || 1) > 1 && G.rows[ri + 1]) {             // a merged cell that starts here moves down a row
+      const nx = G.rows[ri + 1];
+      X.rowSpan = X.rowSpan - 1;
+      const own = [...nx.cells].find(y => G.start.get(y).c > st.c);
+      own ? nx.insertBefore(X, own) : nx.append(X);
+    }
+  }
+  row.remove();
+}
+function deleteGridCol(table, c) {
+  const G = tableGrid(table), done = new Set();
+  G.rows.forEach((row, ri) => {
+    const X = G.g[ri][c];
+    if (!X || done.has(X)) return;
+    done.add(X);
+    if ((X.colSpan || 1) > 1) X.colSpan = X.colSpan - 1; else X.remove();
+  });
+  G.rows.forEach(r => { if (!r.cells.length) r.remove(); });
+  table.querySelectorAll(':scope > colgroup').forEach(cg => cg.remove());
+}
+function caretInCell(cell, atEnd) {
+  if (!cell) return;
+  const r = document.createRange();
+  const tgt = atEnd ? (cell.lastElementChild || cell) : (cell.firstElementChild || cell);
+  r.selectNodeContents(tgt); r.collapse(!atEnd);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r); lastRange = r.cloneRange();
+}
+/* used by tableOp (ribbon, right-click menu, insert buttons): inserts as many rows or columns as are selected */
+function tableRC(op, table, cell, opts = {}) {
+  const b = tableSelBounds(table, cell);
+  if (b.r1 < 0) return;
+  const nRows = opts.count || (b.r1 - b.r0 + 1), nCols = opts.count || (b.c1 - b.c0 + 1);
+  let focusCell = null;
+  if (op === 'rowAbove' || op === 'rowBelow') {
+    const below = op === 'rowBelow';
+    let ri = opts.at !== undefined ? opts.at : below ? b.r1 : b.r0;
+    for (let i = 0; i < nRows; i++) { const nr = insertRowAt(table, ri, below); if (!nr) break; if (!focusCell) focusCell = nr.cells[0]; if (below) ri++; }
+  } else if (op === 'colLeft' || op === 'colRight') {
+    const k = opts.at !== undefined ? opts.at : op === 'colLeft' ? b.c0 : b.c1 + 1;
+    for (let i = 0; i < nCols; i++) { const td = insertColAt(table, k); if (!focusCell) focusCell = td; }
+  } else if (op === 'delRow') {
+    const keep = tableGrid(table).rows[b.r1 + 1] || tableGrid(table).rows[b.r0 - 1];
+    for (let ri = b.r1; ri >= b.r0; ri--) deleteGridRow(table, ri);
+    if (!realRows(table).length) { const p = h('p', null, h('br')); table.replaceWith(p); caretAt(p); return; }
+    if (keep && keep.cells[0]) caretInCell(keep.cells[0]);
+  } else if (op === 'delCol') {
+    for (let c = b.c1; c >= b.c0; c--) deleteGridCol(table, c);
+    if (!table.querySelector('td,th')) { const p = h('p', null, h('br')); table.replaceWith(p); caretAt(p); return; }
+    const G = tableGrid(table), row = G.rows[Math.min(b.r0, G.rows.length - 1)];
+    const cc = row && (G.g[G.rows.indexOf(row)][Math.min(b.c0, G.cols - 1)]);
+    if (cc) caretInCell(cc);
+  }
+  if (table.getAttribute('data-ts') && typeof paintTable === 'function') paintTable(table);
+  if (opts.focusNew && focusCell) caretInCell(focusCell);
+}
+function caretAt(el) { const r = document.createRange(); r.selectNodeContents(el); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); lastRange = r.cloneRange(); }

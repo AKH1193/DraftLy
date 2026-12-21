@@ -699,19 +699,8 @@ function tableOp(op, val) {
   const newCell = () => { const td = document.createElement('td'); td.innerHTML = '<p><br></p>'; return td; };
   mutate(() => {
     switch (op) {
-      case 'rowAbove': case 'rowBelow': {
-        const nr = document.createElement('tr');
-        const cols = [...tr.cells].reduce((a, c) => a + (c.colSpan || 1), 0);
-        for (let i = 0; i < cols; i++) nr.append(newCell());
-        tr.parentNode.insertBefore(nr, op === 'rowAbove' ? tr : tr.nextSibling);
-        break;
-      }
-      case 'colLeft': case 'colRight':
-        [...table.rows].forEach(r => { const ref = r.cells[Math.min(ci, r.cells.length - 1)]; if (ref) r.insertBefore(newCell(), op === 'colLeft' ? ref : ref.nextSibling); else r.append(newCell()); });
-        table.querySelectorAll('colgroup').forEach(c => c.remove());
-        break;
-      case 'delRow': tr.remove(); if (!table.rows.length) table.remove(); break;
-      case 'delCol': [...table.rows].forEach(r => r.cells[ci] && r.cells[ci].remove()); table.querySelectorAll('colgroup').forEach(c => c.remove()); if (!table.querySelector('td,th')) table.remove(); break;
+      case 'rowAbove': case 'rowBelow': case 'colLeft': case 'colRight': case 'delRow': case 'delCol':
+        return tableRC(op, table, cell);
       case 'delTable': { const p = h('p', null, h('br')); table.replaceWith(p); break; }
       case 'merge': {
         const r = getRange();
