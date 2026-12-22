@@ -560,3 +560,15 @@ function schedulePaginate() {
   paginateQueued = true;
   requestAnimationFrame(() => { paginateQueued = false; paginate(); updateStatus(); });
 }
+// anything that changes the layout without an edit (the opened file's styles taking effect, a picture loading,
+// a font arriving, the window or page size changing) moves the page breaks too
+if (window.ResizeObserver) {
+  let burst = 0, burstAt = 0;
+  new ResizeObserver(() => {
+    const now = Date.now();
+    if (now - burstAt > 1500) burst = 0;
+    burstAt = now;
+    if (++burst > 6) return; // settles after a pass or two; never loop
+    schedulePaginate();
+  }).observe(editor);
+}
