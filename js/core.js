@@ -370,12 +370,25 @@ function clearPushes() {
   editor.querySelectorAll('[data-pg]').forEach(el => { el.removeAttribute('data-pg'); el.removeAttribute('data-pgb'); el.style.removeProperty('--pg'); if (!el.getAttribute('style')) el.removeAttribute('style'); });
 }
 function collectUnits() {
+  // the pieces that can move to the next page: paragraphs, list items (including the points of a sub-list
+  // inside a numbered clause) and table rows
   const out = [];
-  for (const el of editor.children) {
-    if (el.tagName === 'UL' || el.tagName === 'OL') { for (const li of el.children) out.push({ el: li }); }
-    else if (el.tagName === 'TABLE') { for (const tr of el.rows) if (tr.closest('table') === el) out.push({ el: tr, tr: true }); }
-    else out.push({ el });
-  }
+  const isList = n => n.tagName === 'OL' || n.tagName === 'UL';
+  const nests = n => (n.tagName === 'LI' || n.tagName === 'BLOCKQUOTE') && [...n.children].some(c => isList(c) || c.tagName === 'P' || c.tagName === 'TABLE' || /^H[1-6]$/.test(c.tagName));
+  const walk = el => {
+    if (isList(el)) { for (const li of el.children) walk(li); return; }
+    if (el.tagName === 'TABLE') { for (const tr of el.rows) if (tr.closest('table') === el) out.push({ el: tr, tr: true }); return; }
+    if (nests(el)) {
+      const first = [...el.childNodes].find(c => c.nodeType === 1 && (isList(c) || c.tagName === 'P' || c.tagName === 'TABLE' || /^H[1-6]$/.test(c.tagName)));
+      // the clause's own text before its sub-points moves with the clause
+      const lead = [...el.childNodes].slice(0, [...el.childNodes].indexOf(first)).some(c => c.nodeType === 3 ? c.data.trim() : c.nodeType === 1 && c.tagName !== 'BR');
+      if (lead) out.push({ el, head: first });
+      for (const c of el.children) if (isList(c) || c.tagName === 'P' || c.tagName === 'TABLE' || /^H[1-6]$/.test(c.tagName) || c.tagName === 'BLOCKQUOTE') walk(c);
+      return;
+    }
+    out.push({ el });
+  };
+  for (const el of editor.children) walk(el);
   return out;
 }
 function paginate() {
@@ -394,7 +407,7 @@ function paginate() {
   for (let ux = 0; ux < units.length; ux++) {
     const u = units[ux], el = u.el;
     if (el.tagName === 'HR' && el.classList.contains('pb')) { breakPage = Math.floor(topIn(el) / stride); bottom = Math.max(bottom, topIn(el) + el.offsetHeight); continue; }
-    const top = topIn(el), hgt = el.offsetHeight;
+    const top = topIn(el), hgt = u.head ? Math.max(0, topIn(u.head) - top) : el.offsetHeight;
     const p = Math.max(0, Math.floor(top / stride));
     const cTop = p * stride + MT(p), cBot = p * stride + g.ph - MB(p);
     let target = null;
@@ -403,7 +416,7 @@ function paginate() {
     else if (top < cTop - 0.5) target = cTop;
     else if (top + hgt > cBot + 0.5) {
       // a long paragraph flows on to the next page instead of jumping there whole
-      if (!u.tr) {
+      if (!u.tr && !u.head) {
         if (!didSplit && !splitSel) splitSel = selTextSave();
         const tail = splitAtPage(el, cBot);
         if (tail) { didSplit = true; units.splice(ux + 1, 0, { el: tail }); bottom = Math.max(bottom, topIn(el) + el.offsetHeight); continue; }
@@ -426,7 +439,7 @@ function paginate() {
         el.style.setProperty('--pg', (target - top) + 'px');
       }
     }
-    bottom = Math.max(bottom, topIn(el) + el.offsetHeight);
+    bottom = Math.max(bottom, u.head ? topIn(u.head) : topIn(el) + el.offsetHeight);
   }
   if (ui.printing && !ui.raster) {
     // printing: turn each push into a real page break so printed pages match the screen exactly
