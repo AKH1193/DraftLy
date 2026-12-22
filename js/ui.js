@@ -188,6 +188,7 @@ document.addEventListener('keydown', e => {
   const inEditor = editor.contains(document.activeElement) || document.activeElement === editor;
   const k = e.key.toLowerCase();
   if (e.key === 'Escape') { closeMenu(); if ($('#backstage').classList.contains('hidden') === false) closeBackstage(); if (document.body.classList.contains('read') || document.body.classList.contains('focus')) setView('print'); if (painter) { painter = null; updateRibbonState(); } }
+  if (inEditor && e.shiftKey && (e.key === 'F3' || e.keyCode === 114) && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (!ui.readonly) cycleCase(); return; }
   if (!mod(e)) {
     if (inEditor && e.key === 'Tab') { e.preventDefault(); handleTab(e.shiftKey); }
     return;
@@ -288,6 +289,30 @@ function changeCase(mode) {
     }
     const s = getSelection(); const nr = document.createRange(); nr.setStart(nodes[0], 0); const l = nodes[nodes.length - 1]; nr.setEnd(l, l.length); s.removeAllRanges(); s.addRange(nr);
   });
+}
+/* Shift+F3 (fn+Shift+F3 on a Mac), as in Word: lowercase -> Capitalize Each Word (Sentence case when the
+   selection holds a sentence) -> UPPERCASE -> lowercase. With nothing selected it works on the word at the cursor. */
+function cycleCase() {
+  let r = getRange();
+  if (!r || !editor.contains(r.startContainer)) return;
+  if (r.collapsed) {
+    const n = r.startContainer;
+    if (n.nodeType !== 3) return;
+    const W = /[\p{L}\p{N}'’]/u;
+    let a = r.startOffset, b = r.startOffset;
+    while (a > 0 && W.test(n.data[a - 1])) a--;
+    while (b < n.data.length && W.test(n.data[b])) b++;
+    if (a === b) return;
+    r = document.createRange(); r.setStart(n, a); r.setEnd(n, b);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+  const text = r.toString(), letters = text.replace(/[^\p{L}]/gu, '');
+  if (!letters || letters.toUpperCase() === letters.toLowerCase()) return;
+  let mode;
+  if (letters === letters.toUpperCase()) mode = 'lower';
+  else if (/^[^\p{L}]*\p{Lu}/u.test(text)) mode = 'upper';
+  else mode = /[.!?](\s|$)/.test(text.trim()) ? 'sentence' : 'title';
+  changeCase(mode);
 }
 function clearFormatting() {
   exec('removeFormat');

@@ -199,7 +199,7 @@ const TABS = [
   { id: 'file', label: 'File' },
   { id: 'home', label: 'Home', groups: [
     { label: 'Clipboard', items: [big('ClipboardPaste', 'Paste', 'paste', { menu: 'paste' }), col(sbtn('Scissors', 'Cut', 'cut'), sbtn('Copy', 'Copy', 'copy'), sbtn('Paintbrush', 'Format Painter', 'painter', { state: () => !!painter }))] },
-    { label: 'Font', items: [col(row({ t: 'el', el: fontInput }, { t: 'el', el: sizeInput }, btn('ALargeSmall', 'Grow Font', 'grow'), btn('CaseSensitive', 'Change Case', null, { menu: 'changeCase' }), btn('RemoveFormatting', 'Clear All Formatting', 'clear')),
+    { label: 'Font', items: [col(row({ t: 'el', el: fontInput }, { t: 'el', el: sizeInput }, btn('ALargeSmall', 'Grow Font', 'grow'), btn('CaseSensitive', 'Change Case (Shift+F3)', null, { menu: 'changeCase' }), btn('RemoveFormatting', 'Clear All Formatting', 'clear')),
       row(btn('Bold', 'Bold', 'bold', { state: isOn('bold') }), btn('Italic', 'Italic', 'italic', { state: isOn('italic') }), btn('Underline', 'Underline', 'underline', { state: isOn('underline') }), btn('Strikethrough', 'Strikethrough', 'strike', { state: isOn('strikeThrough') }), btn('Subscript', 'Subscript', 'subscript', { state: isOn('subscript') }), btn('Superscript', 'Superscript', 'superscript', { state: isOn('superscript') }),
         { t: 'split', icon: 'Highlighter', title: 'Text Highlight Colour', cmd: () => exec('hiliteColor', lastHilite), menu: 'hilite', swatch: () => lastHilite },
         { t: 'split', icon: 'Baseline', title: 'Font Colour', cmd: () => exec('foreColor', lastFore), menu: 'foreColor', swatch: () => lastFore }))] },
